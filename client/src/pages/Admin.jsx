@@ -1,0 +1,19 @@
+import { useCallback, useEffect, useState } from 'react'; import { api } from '../api.js';
+export default function Admin() {
+  const [token, setToken] = useState(sessionStorage.getItem('tok') || ''); const [d, setD] = useState(null); const [err, setErr] = useState(''); const [tab, setTab] = useState('photos'); const [sec, setSec] = useState(8);
+  const load = useCallback(() => api('/api/admin/overview', { token }).then(x => { setD(x); setSec(x.seconds); }).catch(e => { if (e.status === 401) { sessionStorage.removeItem('tok'); setToken(''); } }), [token]);
+  useEffect(() => { token && load(); }, [token, load]);
+  const login = async e => { e.preventDefault(); const fd = new FormData(e.target); try { const r = await api('/api/admin/login', { method: 'POST', body: { username: fd.get('u'), password: fd.get('p') } }); sessionStorage.setItem('tok', r.token); setToken(r.token); } catch (x) { setErr(x.message); } };
+  const act = async (fn, msg) => { if (msg && !confirm(msg)) return; await fn(); load(); };
+  if (!token) return <main className="wrap center"><form className="card" onSubmit={login}><h1>Admin sign in</h1><label>Username<input name="u" required autoFocus /></label><label>Password<input name="p" type="password" required /></label>{err && <div className="error">{err}</div>}<button className="btn">Sign in</button></form></main>;
+  if (!d) return <main className="wrap"><p>Loading…</p></main>;
+  const st = d.stats, c = [['Visitors', st.visitors], ['Returning', st.returning_visitors], ['Photos', st.photos || 0], ['Awaiting approval', st.pending || 0], ['Hidden', st.hidden || 0]];
+  return <main className="wrap wide"><div className="row"><h1>Dashboard</h1><button className="link" onClick={() => { sessionStorage.removeItem('tok'); setToken(''); }}>Sign out</button></div>
+    <div className="stats">{c.map(([l, n]) => <div key={l}><b>{n}</b><span>{l}</span></div>)}</div>
+    <div className="tabs">{['photos', 'visitors', 'settings'].map(t => <button key={t} className={tab === t ? 'on' : ''} onClick={() => setTab(t)}>{t[0].toUpperCase() + t.slice(1)}</button>)}</div>
+    {tab === 'photos' && (d.photos.length ? <div className="grid">{d.photos.map(p => <div className={`ph ${p.status}`} key={p.id}><img src={p.url} alt="" loading="lazy" /><div className="meta"><b>{p.name}</b><small>{p.status}</small></div>
+      <div className="acts">{p.status !== 'approved' && <button onClick={() => act(() => api(`/api/admin/photos/${p.id}`, { method: 'PATCH', token, body: { status: 'approved' } }))}>Approve</button>}{p.status === 'approved' && <button onClick={() => act(() => api(`/api/admin/photos/${p.id}`, { method: 'PATCH', token, body: { status: 'hidden' } }))}>Hide</button>}<button className="danger" onClick={() => act(() => api(`/api/admin/photos/${p.id}`, { method: 'DELETE', token }), 'Delete this photo permanently?')}>Delete</button></div></div>)}</div> : <p className="muted">No photos yet. Share the home page link with visitors.</p>)}
+    {tab === 'visitors' && <div className="tablewrap"><table><thead><tr><th>Name</th><th>Email</th><th>Visits</th><th>Photos</th><th>Last visit</th><th></th></tr></thead><tbody>{d.visitors.map(v => <tr key={v.id}><td>{v.name}</td><td>{v.email}</td><td>{v.visits}</td><td>{v.photos}</td><td>{new Date(v.last_visit).toLocaleString()}</td><td><button className="danger" onClick={() => act(() => api(`/api/admin/visitors/${v.id}`, { method: 'DELETE', token }), `Erase ${v.name} and all their photos?`)}>Erase data</button></td></tr>)}</tbody></table></div>}
+    {tab === 'settings' && <div className="card"><label>Seconds each photo stays on screen<input type="number" min="2" max="60" value={sec} onChange={e => setSec(e.target.value)} /></label><button className="btn" onClick={() => act(() => api('/api/admin/settings', { method: 'PUT', token, body: { seconds: sec } }))}>Save duration</button></div>}
+  </main>;
+}
